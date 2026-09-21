@@ -1,0 +1,17 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# .NET
+bin/
+obj/
+
+# Test results
+TestResults/
+
+# Rider
+.idea/
+
+# VS Code
+.vscode/
