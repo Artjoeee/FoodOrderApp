@@ -6,4 +6,6 @@ public class Dish
     public string Name { get; set; } = "";
     public decimal Price { get; set; }
     public int RestaurantId { get; set; }
+
+    public int AvailableQuantity { get; set; }
 }

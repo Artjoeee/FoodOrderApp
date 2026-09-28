@@ -6,29 +6,34 @@ public class OrderService
 {
     private readonly List<Order> _orders = new();
     private readonly List<Dish> _dishes = new()
+{
+    new Dish
     {
-        new Dish
-        {
-            Id = 1,
-            Name = "Pizza Margherita",
-            Price = 10.50m,
-            RestaurantId = 1
-        },
-        new Dish
-        {
-            Id = 2,
-            Name = "Burger",
-            Price = 8.90m,
-            RestaurantId = 1
-        },
-        new Dish
-        {
-            Id = 3,
-            Name = "Pasta Carbonara",
-            Price = 11.20m,
-            RestaurantId = 2
-        }
-    };
+        Id = 1,
+        Name = "Pizza Margherita",
+        Price = 10.50m,
+        RestaurantId = 1,
+        AvailableQuantity = 1
+    },
+
+    new Dish
+    {
+        Id = 2,
+        Name = "Burger",
+        Price = 8.90m,
+        RestaurantId = 1,
+        AvailableQuantity = 10
+    },
+
+    new Dish
+    {
+        Id = 3,
+        Name = "Pasta Carbonara",
+        Price = 11.20m,
+        RestaurantId = 2,
+        AvailableQuantity = 10
+    }
+};
 
     private int _nextOrderId = 1;
 
@@ -53,7 +58,7 @@ public class OrderService
         return order;
     }
 
-    public Order AddDish(int orderId, int dishId)
+    public async Task<Order> AddDish(int orderId, int dishId)
     {
         var order = _orders.FirstOrDefault(x => x.Id == orderId);
 
@@ -73,7 +78,21 @@ public class OrderService
             throw new InvalidOperationException(
                 "Блюдо принадлежит другому ресторану.");
 
+        if (dish.AvailableQuantity <= 0)
+            throw new InvalidOperationException(
+                "Блюдо закончилось.");
+
+        Console.WriteLine(
+            $"Order {orderId}: {dish.Name}, available = {dish.AvailableQuantity}");
+
+        await Task.Delay(5000);
+
+        dish.AvailableQuantity--;
+
         order.Dishes.Add(dish);
+
+        Console.WriteLine(
+            $"Order {orderId}: {dish.Name}, remaining = {dish.AvailableQuantity}");
 
         return order;
     }

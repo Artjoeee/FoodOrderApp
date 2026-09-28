@@ -1,9 +1,10 @@
-﻿using System.Net;
+﻿using Server.Models;
+using Server.Services;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Text.Json;
 using System.Text.Encodings.Web;
-using Server.Services;
+using System.Text.Json;
 
 Console.OutputEncoding = Encoding.UTF8;
 Console.InputEncoding = Encoding.UTF8;
@@ -11,6 +12,8 @@ Console.InputEncoding = Encoding.UTF8;
 var listener = new TcpListener(IPAddress.Any, 5000);
 
 var orderService = new OrderService();
+
+int clientCounter = 0;
 
 var jsonOptions = new JsonSerializerOptions
 {
@@ -26,6 +29,8 @@ while (true)
 {
     TcpClient client = await listener.AcceptTcpClientAsync();
 
+    int clientId = Interlocked.Increment(ref clientCounter);
+
     _ = Task.Run(async () =>
     {
         try
@@ -33,12 +38,13 @@ while (true)
             await ProcessClient(
                 client,
                 orderService,
-                jsonOptions);
+                jsonOptions,
+                clientId);
         }
         catch (Exception ex)
         {
             Console.WriteLine(
-                $"Client error: {ex.Message}");
+                $"Client {clientId} error: {ex.Message}");
         }
         finally
         {
@@ -50,8 +56,18 @@ while (true)
 static async Task ProcessClient(
     TcpClient client,
     OrderService orderService,
-    JsonSerializerOptions jsonOptions)
+    JsonSerializerOptions jsonOptions,
+    int clientId)
 {
+    string operationName = "Unknown";
+
+    int taskId = Task.CurrentId ?? -1;
+
+    Console.WriteLine(
+        $"[{DateTime.Now:HH:mm:ss.fff}] " +
+        $"Client {clientId} START " +
+        $"Task={taskId}");
+
     using NetworkStream stream = client.GetStream();
 
     byte[] buffer = new byte[8192];
@@ -59,14 +75,21 @@ static async Task ProcessClient(
     int bytesRead = await stream.ReadAsync(buffer);
 
     if (bytesRead == 0)
+    {
+        Console.WriteLine(
+            $"[{DateTime.Now:HH:mm:ss.fff}] " +
+            $"Client {clientId} disconnected.");
+
         return;
+    }
 
     string json = Encoding.UTF8.GetString(
         buffer,
         0,
         bytesRead);
 
-    Console.WriteLine($"Request: {json}");
+    Console.WriteLine(
+        $"Client {clientId} Request: {json}");
 
     string response;
 
@@ -87,16 +110,24 @@ static async Task ProcessClient(
         }
         else
         {
-            string operation =
-                operationElement.GetString() ?? "";
+            operationName =
+                operationElement.GetString() ?? "Unknown";
 
-            object result = operation switch
+            Console.WriteLine(
+                $"[{DateTime.Now:HH:mm:ss.fff}] " +
+                $"Client {clientId} → " +
+                $"Operation: {operationName} " +
+                $"Task={Task.CurrentId ?? -1}");
+
+            await Task.Delay(10000);
+
+            object result = operationName switch
             {
                 "CreateOrder" =>
                     CreateOrder(root, orderService),
 
                 "AddDish" =>
-                    AddDish(root, orderService),
+                    await AddDish(root, orderService),
 
                 "CancelOrder" =>
                     CancelOrder(root, orderService),
@@ -105,7 +136,7 @@ static async Task ProcessClient(
                     AssignDelivery(root, orderService),
 
                 _ => throw new InvalidOperationException(
-                    $"Unknown operation: {operation}")
+                    $"Unknown operation: {operationName}")
             };
 
             response = JsonSerializer.Serialize(
@@ -150,6 +181,12 @@ static async Task ProcessClient(
             jsonOptions);
     }
 
+    Console.WriteLine(
+        $"[{DateTime.Now:HH:mm:ss.fff}] " +
+        $"Client {clientId} END " +
+        $"Operation={operationName} " +
+        $"Task={Task.CurrentId ?? -1}");
+
     byte[] responseBytes =
         Encoding.UTF8.GetBytes(response);
 
@@ -171,19 +208,14 @@ static object CreateOrder(
         restaurantId);
 }
 
-static object AddDish(
+static async Task<Order> AddDish(
     JsonElement root,
     OrderService service)
 {
-    int orderId =
-        root.GetProperty("orderId").GetInt32();
+    int orderId = root.GetProperty("orderId").GetInt32();
+    int dishId = root.GetProperty("dishId").GetInt32();
 
-    int dishId =
-        root.GetProperty("dishId").GetInt32();
-
-    return service.AddDish(
-        orderId,
-        dishId);
+    return await service.AddDish(orderId, dishId);
 }
 
 static object CancelOrder(
