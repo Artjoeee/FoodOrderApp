@@ -119,7 +119,14 @@ static async Task ProcessClient(
                 $"Operation: {operationName} " +
                 $"Task={Task.CurrentId ?? -1}");
 
-            await Task.Delay(10000);
+            if (operationName == "GetServerTime")
+            {
+                await Task.Delay(1000);
+            }
+            else
+            {
+                await Task.Delay(10000);
+            }
 
             object result = operationName switch
             {
@@ -134,6 +141,9 @@ static async Task ProcessClient(
 
                 "AssignDelivery" =>
                     AssignDelivery(root, orderService),
+
+                "GetServerTime" =>
+                    GetServerTime(),
 
                 _ => throw new InvalidOperationException(
                     $"Unknown operation: {operationName}")
@@ -254,4 +264,19 @@ static string CreateError(
             message
         },
         jsonOptions);
+}
+
+static object GetServerTime()
+{
+    DateTime serverTime = DateTime.UtcNow;
+
+    Console.WriteLine(
+        $"[{DateTime.Now:HH:mm:ss.fff}] " +
+        $"GetServerTime → {serverTime:O}");
+
+    return new
+    {
+        operation = "GetServerTime",
+        serverTime = serverTime
+    };
 }

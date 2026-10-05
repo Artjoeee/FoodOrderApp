@@ -14,6 +14,7 @@ while (true)
     Console.WriteLine("2. Add dish");
     Console.WriteLine("3. Cancel order");
     Console.WriteLine("4. Assign delivery");
+    Console.WriteLine("5. Synchronize time");
     Console.WriteLine("0. Exit");
     Console.Write("Select operation: ");
 
@@ -21,6 +22,26 @@ while (true)
 
     if (choice == "0")
         break;
+
+    if (choice == "5")
+    {
+        try
+        {
+            await SynchronizeTime();
+        }
+        catch (SocketException)
+        {
+            Console.WriteLine(
+                "Error: server is unavailable.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Time synchronization error: {ex.Message}");
+        }
+
+        continue;
+    }
 
     object? request = choice switch
     {
@@ -39,18 +60,22 @@ while (true)
 
     try
     {
-        string response = await SendRequest(request);
+        string response =
+            await SendRequest(request);
 
         Console.WriteLine();
         Console.WriteLine("Server response:");
 
         Console.WriteLine(
             JsonSerializer.Serialize(
-                JsonSerializer.Deserialize<JsonElement>(response),
+                JsonSerializer.Deserialize<JsonElement>(
+                    response),
                 new JsonSerializerOptions
                 {
                     WriteIndented = true,
-                    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                    Encoder =
+                        JavaScriptEncoder
+                            .UnsafeRelaxedJsonEscaping
                 }));
     }
     catch (SocketException)
@@ -68,10 +93,12 @@ while (true)
 static object CreateOrderRequest()
 {
     Console.Write("Customer ID: ");
-    int customerId = int.Parse(Console.ReadLine()!);
+    int customerId =
+        int.Parse(Console.ReadLine()!);
 
     Console.Write("Restaurant ID: ");
-    int restaurantId = int.Parse(Console.ReadLine()!);
+    int restaurantId =
+        int.Parse(Console.ReadLine()!);
 
     return new
     {
@@ -84,10 +111,12 @@ static object CreateOrderRequest()
 static object AddDishRequest()
 {
     Console.Write("Order ID: ");
-    int orderId = int.Parse(Console.ReadLine()!);
+    int orderId =
+        int.Parse(Console.ReadLine()!);
 
     Console.Write("Dish ID: ");
-    int dishId = int.Parse(Console.ReadLine()!);
+    int dishId =
+        int.Parse(Console.ReadLine()!);
 
     return new
     {
@@ -100,7 +129,8 @@ static object AddDishRequest()
 static object CancelOrderRequest()
 {
     Console.Write("Order ID: ");
-    int orderId = int.Parse(Console.ReadLine()!);
+    int orderId =
+        int.Parse(Console.ReadLine()!);
 
     return new
     {
@@ -112,10 +142,12 @@ static object CancelOrderRequest()
 static object AssignDeliveryRequest()
 {
     Console.Write("Order ID: ");
-    int orderId = int.Parse(Console.ReadLine()!);
+    int orderId =
+        int.Parse(Console.ReadLine()!);
 
     Console.Write("Delivery address: ");
-    string address = Console.ReadLine()!;
+    string address =
+        Console.ReadLine()!;
 
     return new
     {
@@ -125,23 +157,126 @@ static object AssignDeliveryRequest()
     };
 }
 
-static async Task<string> SendRequest(object request)
+static async Task SynchronizeTime()
+{
+    TimeSpan clockOffset =
+        TimeSpan.FromSeconds(7);
+
+    DateTime localTime =
+        DateTime.UtcNow + clockOffset;
+
+    DateTime requestTime =
+        DateTime.UtcNow;
+
+    string response =
+        await SendRequest(
+            new
+            {
+                operation = "GetServerTime"
+            });
+
+    Console.WriteLine();
+    Console.WriteLine("RAW SERVER RESPONSE:");
+    Console.WriteLine(response);
+
+    DateTime responseTime =
+        DateTime.UtcNow;
+
+    TimeSpan rtt =
+        responseTime - requestTime;
+
+    TimeSpan networkDelay =
+        TimeSpan.FromTicks(
+            rtt.Ticks / 2);
+
+    using JsonDocument document =
+        JsonDocument.Parse(response);
+
+    string serverTimeText =
+        document.RootElement
+            .GetProperty("data")
+            .GetProperty("serverTime")
+            .GetString()!;
+
+    DateTime serverTime =
+        DateTime.Parse(
+            serverTimeText).ToUniversalTime();
+
+    TimeSpan offset =
+        serverTime - localTime - networkDelay;
+
+    DateTime correctedTime =
+        localTime + offset;
+
+    double differenceBefore =
+        Math.Abs(
+            (serverTime - localTime)
+                .TotalMilliseconds);
+
+    double differenceAfter =
+        Math.Abs(
+            (serverTime - correctedTime)
+                .TotalMilliseconds);
+
+    Console.WriteLine();
+    Console.WriteLine(
+        "=== TIME SYNCHRONIZATION ===");
+
+    Console.WriteLine(
+        $"Client local time : {localTime:O}");
+
+    Console.WriteLine(
+        $"Server time       : {serverTime:O}");
+
+    Console.WriteLine(
+        $"RTT               : " +
+        $"{rtt.TotalMilliseconds:F2} ms");
+
+    Console.WriteLine(
+        $"RTT / 2           : " +
+        $"{networkDelay.TotalMilliseconds:F2} ms");
+
+    Console.WriteLine(
+        $"Calculated offset : " +
+        $"{offset.TotalMilliseconds:F2} ms");
+
+    Console.WriteLine(
+        $"Corrected time    : " +
+        $"{correctedTime:O}");
+
+    Console.WriteLine(
+        $"Difference before : " +
+        $"{differenceBefore:F2} ms");
+
+    Console.WriteLine(
+        $"Difference after  : " +
+        $"{differenceAfter:F2} ms");
+}
+
+static async Task<string> SendRequest(
+    object request)
 {
     using TcpClient client = new();
 
-    await client.ConnectAsync("127.0.0.1", 5000);
+    await client.ConnectAsync(
+        "127.0.0.1",
+        5000);
 
-    using NetworkStream stream = client.GetStream();
+    using NetworkStream stream =
+        client.GetStream();
 
-    string json = JsonSerializer.Serialize(request);
+    string json =
+        JsonSerializer.Serialize(request);
 
-    byte[] data = Encoding.UTF8.GetBytes(json);
+    byte[] data =
+        Encoding.UTF8.GetBytes(json);
 
     await stream.WriteAsync(data);
 
     byte[] buffer = new byte[8192];
 
-    int bytesRead = await stream.ReadAsync(buffer);
+    int bytesRead =
+        await stream.ReadAsync(buffer);
 
     return Encoding.UTF8.GetString(
         buffer,

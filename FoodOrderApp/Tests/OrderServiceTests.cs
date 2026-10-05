@@ -96,7 +96,7 @@ public class OrderServiceTests
     }
 
     [Fact]
-    public async Task TwoClients_CanCauseRaceCondition()
+    public async Task TwoClients_OnlyOneCanAddLastDish()
     {
         var service = new OrderService();
 
@@ -106,9 +106,94 @@ public class OrderServiceTests
         var task1 = service.AddDish(order1.Id, 1);
         var task2 = service.AddDish(order2.Id, 1);
 
-        await Task.WhenAll(task1, task2);
+        int successCount = 0;
+        int failCount = 0;
 
-        Assert.Single(order1.Dishes);
-        Assert.Single(order2.Dishes);
+        try
+        {
+            await task1;
+            successCount++;
+        }
+        catch (InvalidOperationException)
+        {
+            failCount++;
+        }
+
+        try
+        {
+            await task2;
+            successCount++;
+        }
+        catch (InvalidOperationException)
+        {
+            failCount++;
+        }
+
+        Assert.Equal(1, successCount);
+        Assert.Equal(1, failCount);
+    }
+
+    [Fact]
+    public async Task AddDish_ConcurrentRequests_OnlyOneSucceeds()
+    {
+        var service = new OrderService();
+
+        var order1 = service.CreateOrder(1, 1);
+        var order2 = service.CreateOrder(2, 1);
+
+        var task1 = service.AddDish(order1.Id, 1);
+        var task2 = service.AddDish(order2.Id, 1);
+
+        int successCount = 0;
+        int failCount = 0;
+
+        try
+        {
+            await task1;
+            successCount++;
+        }
+        catch (InvalidOperationException)
+        {
+            failCount++;
+        }
+
+        try
+        {
+            await task2;
+            successCount++;
+        }
+        catch (InvalidOperationException)
+        {
+            failCount++;
+        }
+
+        Assert.Equal(1, successCount);
+        Assert.Equal(1, failCount);
+    }
+
+    [Fact]
+    public async Task AddDish_ConcurrentRequests_QuantityDoesNotBecomeNegative()
+    {
+        var service = new OrderService();
+
+        var order1 = service.CreateOrder(1, 1);
+        var order2 = service.CreateOrder(2, 1);
+
+        var task1 = service.AddDish(order1.Id, 1);
+        var task2 = service.AddDish(order2.Id, 1);
+
+        await Task.WhenAll(
+            task1.ContinueWith(_ => { }),
+            task2.ContinueWith(_ => { }));
+
+        int successfulOrders = 0;
+
+        if (task1.Status == TaskStatus.RanToCompletion)
+            successfulOrders++;
+
+        if (task2.Status == TaskStatus.RanToCompletion)
+            successfulOrders++;
+
+        Assert.Equal(1, successfulOrders);
     }
 }
