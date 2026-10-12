@@ -131,7 +131,7 @@ static async Task ProcessClient(
             object result = operationName switch
             {
                 "CreateOrder" =>
-                    CreateOrder(root, orderService),
+                    await CreateOrder(root, orderService),
 
                 "AddDish" =>
                     await AddDish(root, orderService),
@@ -141,6 +141,16 @@ static async Task ProcessClient(
 
                 "AssignDelivery" =>
                     AssignDelivery(root, orderService),
+
+                "CreateOrderWithoutTransaction" =>
+                    await CreateOrderWithoutTransaction(
+                        root,
+                        orderService),
+
+                "CreateOrderWithTransaction" =>
+                    await CreateOrderWithTransaction(
+                        root,
+                        orderService),
 
                 "GetServerTime" =>
                     GetServerTime(),
@@ -203,7 +213,7 @@ static async Task ProcessClient(
     await stream.WriteAsync(responseBytes);
 }
 
-static object CreateOrder(
+static async Task<Order> CreateOrder(
     JsonElement root,
     OrderService service)
 {
@@ -213,7 +223,7 @@ static object CreateOrder(
     int restaurantId =
         root.GetProperty("restaurantId").GetInt32();
 
-    return service.CreateOrder(
+    return await service.CreateOrder(
         customerId,
         restaurantId);
 }
@@ -251,6 +261,51 @@ static object AssignDelivery(
     return service.AssignDelivery(
         orderId,
         address);
+}
+
+static async Task<object> CreateOrderWithoutTransaction(
+    JsonElement root,
+    OrderService service)
+{
+    int customerId =
+        root.GetProperty("customerId").GetInt32();
+
+    int restaurantId =
+        root.GetProperty("restaurantId").GetInt32();
+
+    int dishId =
+        root.GetProperty("dishId").GetInt32();
+
+    return await service.CreateOrderWithoutTransaction(
+        customerId,
+        restaurantId,
+        dishId);
+}
+
+static async Task<object> CreateOrderWithTransaction(
+    JsonElement root,
+    OrderService service)
+{
+    int customerId =
+        root.GetProperty("customerId").GetInt32();
+
+    int restaurantId =
+        root.GetProperty("restaurantId").GetInt32();
+
+    int dishId =
+        root.GetProperty("dishId").GetInt32();
+
+    bool simulateError =
+        root.TryGetProperty(
+            "simulateError",
+            out JsonElement errorElement)
+        && errorElement.GetBoolean();
+
+    return await service.CreateOrderWithTransaction(
+        customerId,
+        restaurantId,
+        dishId,
+        simulateError);
 }
 
 static string CreateError(

@@ -15,6 +15,8 @@ while (true)
     Console.WriteLine("3. Cancel order");
     Console.WriteLine("4. Assign delivery");
     Console.WriteLine("5. Synchronize time");
+    Console.WriteLine("6. Order without transaction");
+    Console.WriteLine("7. Order with transaction");
     Console.WriteLine("0. Exit");
     Console.Write("Select operation: ");
 
@@ -38,6 +40,58 @@ while (true)
         {
             Console.WriteLine(
                 $"Time synchronization error: {ex.Message}");
+        }
+
+        continue;
+    }
+
+    if (choice == "6")
+    {
+        object transactionRequest =
+            CreateOrderWithoutTransactionRequest();
+
+        try
+        {
+            string response =
+                await SendRequest(transactionRequest);
+
+            PrintResponse(response);
+        }
+        catch (SocketException)
+        {
+            Console.WriteLine(
+                "Error: server is unavailable.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Network error: {ex.Message}");
+        }
+
+        continue;
+    }
+
+    if (choice == "7")
+    {
+        object transactionRequest =
+            CreateOrderWithTransactionRequest();
+
+        try
+        {
+            string response =
+                await SendRequest(transactionRequest);
+
+            PrintResponse(response);
+        }
+        catch (SocketException)
+        {
+            Console.WriteLine(
+                "Error: server is unavailable.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Network error: {ex.Message}");
         }
 
         continue;
@@ -157,6 +211,64 @@ static object AssignDeliveryRequest()
     };
 }
 
+static object CreateOrderWithoutTransactionRequest()
+{
+    Console.Write("Customer ID: ");
+    int customerId =
+        int.Parse(Console.ReadLine()!);
+
+    Console.Write("Restaurant ID: ");
+    int restaurantId =
+        int.Parse(Console.ReadLine()!);
+
+    Console.Write("Dish ID: ");
+    int dishId =
+        int.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "CreateOrderWithoutTransaction",
+        customerId,
+        restaurantId,
+        dishId
+    };
+}
+
+static object CreateOrderWithTransactionRequest()
+{
+    Console.Write("Customer ID: ");
+    int customerId =
+        int.Parse(Console.ReadLine()!);
+
+    Console.Write("Restaurant ID: ");
+    int restaurantId =
+        int.Parse(Console.ReadLine()!);
+
+    Console.Write("Dish ID: ");
+    int dishId =
+        int.Parse(Console.ReadLine()!);
+
+    Console.Write(
+        "Simulate error? (y/n): ");
+
+    string answer =
+        Console.ReadLine() ?? "n";
+
+    bool simulateError =
+        answer.Equals(
+            "y",
+            StringComparison.OrdinalIgnoreCase);
+
+    return new
+    {
+        operation = "CreateOrderWithTransaction",
+        customerId,
+        restaurantId,
+        dishId,
+        simulateError
+    };
+}
+
 static async Task SynchronizeTime()
 {
     TimeSpan clockOffset =
@@ -251,6 +363,24 @@ static async Task SynchronizeTime()
     Console.WriteLine(
         $"Difference after  : " +
         $"{differenceAfter:F2} ms");
+}
+
+static void PrintResponse(string response)
+{
+    Console.WriteLine();
+    Console.WriteLine("Server response:");
+
+    Console.WriteLine(
+        JsonSerializer.Serialize(
+            JsonSerializer.Deserialize<JsonElement>(
+                response),
+            new JsonSerializerOptions
+            {
+                WriteIndented = true,
+                Encoder =
+                    JavaScriptEncoder
+                        .UnsafeRelaxedJsonEscaping
+            }));
 }
 
 static async Task<string> SendRequest(
