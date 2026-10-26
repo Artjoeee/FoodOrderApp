@@ -17,7 +17,14 @@ while (true)
     Console.WriteLine("5. Synchronize time");
     Console.WriteLine("6. Order without transaction");
     Console.WriteLine("7. Order with transaction");
+    Console.WriteLine("8. Replication status");
+    Console.WriteLine("9. Get available quantity");
+    Console.WriteLine("10. Decrease quantity");
+    Console.WriteLine("11. Simulate primary failure");
+    Console.WriteLine("12. Recover primary");
+    Console.WriteLine("13. Recover replica");
     Console.WriteLine("0. Exit");
+
     Console.Write("Select operation: ");
 
     string? choice = Console.ReadLine();
@@ -96,6 +103,39 @@ while (true)
 
         continue;
     }
+
+
+    if (choice is "8" or "9" or "10" or "11" or "12" or "13")
+    {
+        object replicationRequest = choice switch
+        {
+            "8" => new { operation = "GetReplicationStatus" },
+            "9" => GetAvailableQuantityRequest(),
+            "10" => DecreaseQuantityRequest(),
+            "11" => new { operation = "SimulatePrimaryFailure" },
+            "12" => new { operation = "RecoverPrimary" },
+            "13" => new { operation = "RecoverReplica" },
+            _ => throw new InvalidOperationException(
+                "Unknown replication operation.")
+        };
+
+        try
+        {
+            string response = await SendRequest(replicationRequest);
+            PrintResponse(response);
+        }
+        catch (SocketException)
+        {
+            Console.WriteLine("Error: server is unavailable.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Replication error: {ex.Message}");
+        }
+
+        continue;
+    }
+
 
     object? request = choice switch
     {
@@ -268,6 +308,32 @@ static object CreateOrderWithTransactionRequest()
         simulateError
     };
 }
+
+
+static object GetAvailableQuantityRequest()
+{
+    Console.Write("Dish ID: ");
+    int dishId = int.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "GetAvailableQuantity",
+        DishId = dishId
+    };
+}
+
+static object DecreaseQuantityRequest()
+{
+    Console.Write("Dish ID: ");
+    int dishId = int.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "DecreaseQuantity",
+        DishId = dishId
+    };
+}
+
 
 static async Task SynchronizeTime()
 {

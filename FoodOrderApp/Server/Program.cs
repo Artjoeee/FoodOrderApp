@@ -9,6 +9,24 @@ using System.Text.Json;
 Console.OutputEncoding = Encoding.UTF8;
 Console.InputEncoding = Encoding.UTF8;
 
+const string PrimaryConnectionString =
+    "Server=127.0.0.1,14333;" +
+    "Database=FoodOrderPrimaryDb;" +
+    "User Id=sa;" +
+    "Password=YourStrong@Password123;" +
+    "TrustServerCertificate=True;";
+
+const string ReplicaConnectionString =
+    "Server=127.0.0.1,14333;" +
+    "Database=FoodOrderReplicaDb;" +
+    "User Id=sa;" +
+    "Password=YourStrong@Password123;" +
+    "TrustServerCertificate=True;";
+
+var replicationManager = new ReplicationManager(
+    PrimaryConnectionString,
+    ReplicaConnectionString);
+
 var listener = new TcpListener(IPAddress.Any, 5000);
 
 var orderService = new OrderService();
@@ -38,6 +56,7 @@ while (true)
             await ProcessClient(
                 client,
                 orderService,
+                replicationManager,
                 jsonOptions,
                 clientId);
         }
@@ -56,6 +75,7 @@ while (true)
 static async Task ProcessClient(
     TcpClient client,
     OrderService orderService,
+    ReplicationManager replicationManager,
     JsonSerializerOptions jsonOptions,
     int clientId)
 {
@@ -130,6 +150,7 @@ static async Task ProcessClient(
 
             object result = operationName switch
             {
+                // Операции ЛР4
                 "CreateOrder" =>
                     await CreateOrder(root, orderService),
 
@@ -154,6 +175,29 @@ static async Task ProcessClient(
 
                 "GetServerTime" =>
                     GetServerTime(),
+
+                // Операции ЛР5: репликация и отказоустойчивость
+                "GetReplicationStatus" =>
+                    await GetReplicationStatus(replicationManager),
+
+                "GetAvailableQuantity" =>
+                    await GetAvailableQuantity(
+                        root,
+                        replicationManager),
+
+                "DecreaseQuantity" =>
+                    await DecreaseQuantity(
+                        root,
+                        replicationManager),
+
+                "SimulatePrimaryFailure" =>
+                    await SimulatePrimaryFailure(replicationManager),
+
+                "RecoverPrimary" =>
+                    await RecoverPrimary(replicationManager),
+
+                "RecoverReplica" =>
+                    await RecoverReplica(replicationManager),
 
                 _ => throw new InvalidOperationException(
                     $"Unknown operation: {operationName}")
@@ -333,5 +377,88 @@ static object GetServerTime()
     {
         operation = "GetServerTime",
         serverTime = serverTime
+    };
+}
+
+static async Task<object> GetReplicationStatus(
+    ReplicationManager manager)
+{
+    await manager.CheckAvailabilityAsync();
+
+    return new
+    {
+        Success = true,
+        PrimaryState = manager.PrimaryState.ToString(),
+        ReplicaState = manager.ReplicaState.ToString(),
+        FailoverActive = manager.IsFailoverActive
+    };
+}
+
+static async Task<object> GetAvailableQuantity(
+    JsonElement root,
+    ReplicationManager manager)
+{
+    int dishId = root.GetProperty("DishId").GetInt32();
+
+    int quantity = await manager.GetAvailableQuantityAsync(dishId);
+
+    return new
+    {
+        Success = true,
+        DishId = dishId,
+        AvailableQuantity = quantity
+    };
+}
+
+static async Task<object> DecreaseQuantity(
+    JsonElement root,
+    ReplicationManager manager)
+{
+    int dishId = root.GetProperty("DishId").GetInt32();
+
+    bool success = await manager.DecreaseQuantityAsync(dishId);
+
+    return new
+    {
+        Success = success,
+        Message = success
+            ? "Количество порций изменено."
+            : "Не удалось изменить количество порций."
+    };
+}
+
+static async Task<object> SimulatePrimaryFailure(
+    ReplicationManager manager)
+{
+    await manager.SimulatePrimaryFailureAsync();
+
+    return new
+    {
+        Success = true,
+        Message = "Имитация отказа Primary выполнена."
+    };
+}
+
+static async Task<object> RecoverPrimary(
+    ReplicationManager manager)
+{
+    await manager.RecoverPrimaryAsync();
+
+    return new
+    {
+        Success = true,
+        Message = "Запрос на восстановление Primary выполнен."
+    };
+}
+
+static async Task<object> RecoverReplica(
+    ReplicationManager manager)
+{
+    await manager.RecoverReplicaAsync();
+
+    return new
+    {
+        Success = true,
+        Message = "Запрос на восстановление Replica выполнен."
     };
 }
