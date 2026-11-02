@@ -23,6 +23,8 @@ while (true)
     Console.WriteLine("11. Simulate primary failure");
     Console.WriteLine("12. Recover primary");
     Console.WriteLine("13. Recover replica");
+    Console.WriteLine("14. Test subscriber failure");
+    Console.WriteLine("15. Retry queued events");
     Console.WriteLine("0. Exit");
 
     Console.Write("Select operation: ");
@@ -105,7 +107,7 @@ while (true)
     }
 
 
-    if (choice is "8" or "9" or "10" or "11" or "12" or "13")
+    if (choice is "8" or "9" or "10" or "11" or "12" or "13" or "14" or "15")
     {
         object replicationRequest = choice switch
         {
@@ -115,6 +117,8 @@ while (true)
             "11" => new { operation = "SimulatePrimaryFailure" },
             "12" => new { operation = "RecoverPrimary" },
             "13" => new { operation = "RecoverReplica" },
+            "14" => new { operation = "TestSubscriberFailure" },
+            "15" => new { operation = "RetryQueuedEvents" },
             _ => throw new InvalidOperationException(
                 "Unknown replication operation.")
         };

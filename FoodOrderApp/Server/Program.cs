@@ -1,4 +1,5 @@
 ﻿using Server.Models;
+using Server.PubSub;
 using Server.Services;
 using System.Net;
 using System.Net.Sockets;
@@ -26,6 +27,49 @@ const string ReplicaConnectionString =
 var replicationManager = new ReplicationManager(
     PrimaryConnectionString,
     ReplicaConnectionString);
+
+
+var eventBroker = new EventBroker();
+var deliveryBroker = new EventBroker();
+
+var eventPublisher = new EventPublisher(
+    eventBroker,
+    deliveryBroker);
+
+var loggerSubscriber = new LoggerSubscriber();
+var stockSubscriber = new StockServiceSubscriber();
+var deliverySubscriber = new DeliveryServiceSubscriber();
+var analyticsSubscriber = new AnalyticsServiceSubscriber();
+
+stockSubscriber.IsAvailable = false;
+
+eventBroker.Subscribe(
+    loggerSubscriber,
+    "OrderCreated",
+    "OrderCancelled");
+
+eventBroker.Subscribe(
+    stockSubscriber,
+    "OrderCreated");
+
+eventBroker.Subscribe(
+    analyticsSubscriber,
+    "OrderCreated",
+    "OrderCancelled");
+
+
+deliveryBroker.Subscribe(
+    loggerSubscriber,
+    "DeliveryAssigned");
+
+deliveryBroker.Subscribe(
+    deliverySubscriber,
+    "DeliveryAssigned");
+
+deliveryBroker.Subscribe(
+    analyticsSubscriber,
+    "DeliveryAssigned");
+
 
 var listener = new TcpListener(IPAddress.Any, 5000);
 
@@ -57,6 +101,10 @@ while (true)
                 client,
                 orderService,
                 replicationManager,
+                eventPublisher,
+                eventBroker,
+                deliveryBroker,
+                stockSubscriber,
                 jsonOptions,
                 clientId);
         }
@@ -76,6 +124,10 @@ static async Task ProcessClient(
     TcpClient client,
     OrderService orderService,
     ReplicationManager replicationManager,
+    EventPublisher eventPublisher,
+    EventBroker eventBroker,
+    EventBroker deliveryBroker,
+    StockServiceSubscriber stockSubscriber,
     JsonSerializerOptions jsonOptions,
     int clientId)
 {
@@ -148,47 +200,43 @@ static async Task ProcessClient(
                 await Task.Delay(10000);
             }
 
+
             object result = operationName switch
             {
-                // Операции ЛР4
                 "CreateOrder" =>
-                    await CreateOrder(root, orderService),
+                    await CreateOrderAndPublish(
+                        root, orderService, eventPublisher, clientId),
 
                 "AddDish" =>
                     await AddDish(root, orderService),
 
-                "CancelOrder" =>
-                    CancelOrder(root, orderService),
+                "CancelOrder" =>   
+                    await CancelOrderAndPublish(
+                        root, orderService, eventPublisher, clientId),
 
-                "AssignDelivery" =>
-                    AssignDelivery(root, orderService),
+                "AssignDelivery" => 
+                    await AssignDeliveryAndPublish(
+                        root, orderService, eventPublisher, clientId),
 
                 "CreateOrderWithoutTransaction" =>
                     await CreateOrderWithoutTransaction(
-                        root,
-                        orderService),
+                        root, orderService),
 
                 "CreateOrderWithTransaction" =>
                     await CreateOrderWithTransaction(
-                        root,
-                        orderService),
+                        root, orderService),
 
                 "GetServerTime" =>
                     GetServerTime(),
 
-                // Операции ЛР5: репликация и отказоустойчивость
                 "GetReplicationStatus" =>
                     await GetReplicationStatus(replicationManager),
 
                 "GetAvailableQuantity" =>
-                    await GetAvailableQuantity(
-                        root,
-                        replicationManager),
+                    await GetAvailableQuantity(root, replicationManager),
 
                 "DecreaseQuantity" =>
-                    await DecreaseQuantity(
-                        root,
-                        replicationManager),
+                    await DecreaseQuantity(root, replicationManager),
 
                 "SimulatePrimaryFailure" =>
                     await SimulatePrimaryFailure(replicationManager),
@@ -199,9 +247,17 @@ static async Task ProcessClient(
                 "RecoverReplica" =>
                     await RecoverReplica(replicationManager),
 
+                "TestSubscriberFailure" =>
+                    await TestSubscriberFailure(eventPublisher, clientId),
+
+                "RetryQueuedEvents" =>
+                    await RetryQueuedEvents(
+                        eventBroker, deliveryBroker, stockSubscriber),
+
                 _ => throw new InvalidOperationException(
                     $"Unknown operation: {operationName}")
             };
+
 
             response = JsonSerializer.Serialize(
                 new
@@ -282,30 +338,123 @@ static async Task<Order> AddDish(
     return await service.AddDish(orderId, dishId);
 }
 
-static object CancelOrder(
+static async Task<object> CancelOrder(
     JsonElement root,
     OrderService service)
 {
-    int orderId =
-        root.GetProperty("orderId").GetInt32();
+    int orderId = root.GetProperty("orderId").GetInt32();
 
-    return service.CancelOrder(orderId);
+    return await service.CancelOrder(orderId);
 }
 
-static object AssignDelivery(
+static async Task<object> AssignDelivery(
     JsonElement root,
     OrderService service)
 {
-    int orderId =
-        root.GetProperty("orderId").GetInt32();
+    int orderId = root.GetProperty("orderId").GetInt32();
+    string address = root.GetProperty("address").GetString() ?? "";
 
-    string address =
-        root.GetProperty("address").GetString() ?? "";
-
-    return service.AssignDelivery(
-        orderId,
-        address);
+    return await service.AssignDelivery(orderId, address);
 }
+
+
+static async Task<Order> CreateOrderAndPublish(
+    JsonElement root,
+    OrderService service,
+    EventPublisher publisher,
+    int clientId)
+{
+    Order order = await CreateOrder(root, service);
+
+    var domainEvent = DomainEvent.Create(
+        "OrderCreated",
+        order.Id,
+        clientId,
+        new Dictionary<string, string>
+        {
+            ["OrderId"] = order.Id.ToString()
+        });
+
+    await publisher.PublishAsync(domainEvent);
+
+    return order;
+}
+
+static async Task<object> CancelOrderAndPublish(
+    JsonElement root,
+    OrderService service,
+    EventPublisher publisher,
+    int clientId)
+{
+    int orderId = root.GetProperty("orderId").GetInt32();
+
+    object result = await CancelOrder(root, service);
+
+    if (IndicatesSuccess(result))
+    {
+        var domainEvent = DomainEvent.Create(
+            "OrderCancelled",
+            orderId,
+            clientId,
+            new Dictionary<string, string>
+            {
+                ["OrderId"] = orderId.ToString()
+            });
+
+        await publisher.PublishAsync(domainEvent);
+    }
+
+    return result;
+}
+
+static async Task<object> AssignDeliveryAndPublish(
+    JsonElement root,
+    OrderService service,
+    EventPublisher publisher,
+    int clientId)
+{
+    int orderId = root.GetProperty("orderId").GetInt32();
+
+    object result = await AssignDelivery(root, service);
+
+    if (IndicatesSuccess(result))
+    {
+        string address = root.GetProperty("address").GetString() ?? "";
+
+        var domainEvent = DomainEvent.Create(
+            "DeliveryAssigned",
+            orderId,
+            clientId,
+            new Dictionary<string, string>
+            {
+                ["OrderId"] = orderId.ToString(),
+                ["Address"] = address
+            });
+
+        await publisher.PublishAsync(domainEvent);
+    }
+
+    return result;
+}
+
+static bool IndicatesSuccess(object? result)
+{
+    if (result is bool booleanResult)
+        return booleanResult;
+
+    if (result is null)
+        return false;
+
+    var property =
+        result.GetType().GetProperty("Success")
+        ?? result.GetType().GetProperty("success");
+
+    if (property?.PropertyType == typeof(bool))
+        return (bool)property.GetValue(result)!;
+
+    return true;
+}
+
 
 static async Task<object> CreateOrderWithoutTransaction(
     JsonElement root,
@@ -460,5 +609,42 @@ static async Task<object> RecoverReplica(
     {
         Success = true,
         Message = "Запрос на восстановление Replica выполнен."
+    };
+}
+
+static async Task<object> TestSubscriberFailure(
+    EventPublisher publisher,
+    int clientId)
+{
+    var domainEvent = DomainEvent.Create(
+        "OrderCreated",
+        999,
+        clientId);
+
+    bool success = await publisher.PublishAsync(domainEvent);
+
+    return new
+    {
+        Success = success,
+        Message = "Тест отказа подписчика завершён."
+    };
+}
+
+static async Task<object> RetryQueuedEvents(
+    EventBroker orderBroker,
+    EventBroker deliveryBroker,
+    StockServiceSubscriber stockSubscriber)
+{
+    stockSubscriber.IsAvailable = true;
+
+    await orderBroker.RetryQueuedEventsAsync();
+    await deliveryBroker.RetryQueuedEventsAsync();
+
+    return new
+    {
+        Success = true,
+        Message =
+            "StockService восстановлен. " +
+            "Очереди обоих брокеров проверены."
     };
 }
