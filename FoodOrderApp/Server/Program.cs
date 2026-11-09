@@ -1,4 +1,5 @@
-﻿using Server.Models;
+﻿using Server.Consensus;
+using Server.Models;
 using Server.PubSub;
 using Server.Services;
 using System.Net;
@@ -71,6 +72,9 @@ deliveryBroker.Subscribe(
     "DeliveryAssigned");
 
 
+var consensusCluster = new ConsensusCluster(5);
+
+
 var listener = new TcpListener(IPAddress.Any, 5000);
 
 var orderService = new OrderService();
@@ -106,7 +110,8 @@ while (true)
                 deliveryBroker,
                 stockSubscriber,
                 jsonOptions,
-                clientId);
+                clientId,
+                consensusCluster);
         }
         catch (Exception ex)
         {
@@ -129,7 +134,8 @@ static async Task ProcessClient(
     EventBroker deliveryBroker,
     StockServiceSubscriber stockSubscriber,
     JsonSerializerOptions jsonOptions,
-    int clientId)
+    int clientId,
+    ConsensusCluster consensusCluster)
 {
     string operationName = "Unknown";
 
@@ -253,6 +259,27 @@ static async Task ProcessClient(
                 "RetryQueuedEvents" =>
                     await RetryQueuedEvents(
                         eventBroker, deliveryBroker, stockSubscriber),
+
+                "ShowNodes" =>
+                    ShowNodes(consensusCluster),
+
+                "ElectLeader" =>
+                    ElectLeader(consensusCluster),
+
+                "FailNode" =>
+                    await FailNode(root, consensusCluster),
+
+                "Heartbeat" =>
+                    await Heartbeat(root, consensusCluster),
+
+                "SetVote" =>
+                    SetVote(root, consensusCluster),
+
+                "ProposeOrderStatus" =>
+                    await ProposeOrderStatus(root, consensusCluster),
+
+                "RunConsensusExperiment" =>
+                    await RunConsensusExperiment(root, consensusCluster),
 
                 _ => throw new InvalidOperationException(
                     $"Unknown operation: {operationName}")
@@ -646,5 +673,171 @@ static async Task<object> RetryQueuedEvents(
         Message =
             "StockService восстановлен. " +
             "Очереди обоих брокеров проверены."
+    };
+}
+
+
+static object ShowNodes(ConsensusCluster cluster)
+{
+    return cluster.Nodes.Select(node => new
+    {
+        node.Id,
+        Status = node.Status.ToString(),
+        Role = node.Role.ToString(),
+        node.VoteYes
+    }).ToList();
+}
+
+
+static object ElectLeader(ConsensusCluster cluster)
+{
+    var leader = cluster.ElectLeader();
+
+    return new
+    {
+        Success = leader != null,
+        LeaderId = leader?.Id,
+        Message = leader != null
+            ? $"Node {leader.Id} elected as LEADER"
+            : "Leader election failed: majority unavailable"
+    };
+}
+
+
+static async Task<object> FailNode(
+    JsonElement root,
+    ConsensusCluster cluster)
+{
+    int nodeId = root.GetProperty("nodeId").GetInt32();
+
+    await cluster.FailNodeAsync(nodeId);
+
+    return new
+    {
+        Success = true,
+        Message = $"Node {nodeId} failure simulated"
+    };
+}
+
+
+static async Task<object> Heartbeat(
+    JsonElement root,
+    ConsensusCluster cluster)
+{
+    int nodeId = root.GetProperty("nodeId").GetInt32();
+
+    bool alive = await cluster.CheckHeartbeatAsync(nodeId);
+
+    return new
+    {
+        NodeId = nodeId,
+        Available = alive,
+        Status = alive ? "AVAILABLE" : "FAILED"
+    };
+}
+
+
+static object SetVote(
+    JsonElement root,
+    ConsensusCluster cluster)
+{
+    int nodeId = root.GetProperty("nodeId").GetInt32();
+    bool voteYes = root.GetProperty("voteYes").GetBoolean();
+
+    var node = cluster.Nodes.FirstOrDefault(n => n.Id == nodeId);
+
+    if (node == null)
+    {
+        throw new ArgumentException($"Node {nodeId} not found.");
+    }
+
+    if (node.Status == NodeStatus.FAILED)
+    {
+        throw new InvalidOperationException(
+            $"Node {nodeId} is FAILED and cannot vote.");
+    }
+
+    node.VoteYes = voteYes;
+
+    ConsensusLogger.Log(
+        $"Node {nodeId} vote preference set to " +
+        (voteYes ? "YES" : "NO"));
+
+    return new
+    {
+        Success = true,
+        NodeId = nodeId,
+        Vote = voteYes ? "YES" : "NO"
+    };
+}
+
+
+static async Task<object> ProposeOrderStatus(
+    JsonElement root,
+    ConsensusCluster cluster)
+{
+    string status =
+        root.GetProperty("status").GetString() ?? "";
+
+    if (string.IsNullOrWhiteSpace(status))
+    {
+        throw new ArgumentException("Order status cannot be empty.");
+    }
+
+    return await cluster.ProposeAsync(
+        $"OrderStatus={status}");
+}
+
+
+static async Task<object> RunConsensusExperiment(
+    JsonElement root,
+    ConsensusCluster cluster)
+{
+    int experiment = root.GetProperty("experiment").GetInt32();
+
+    foreach (var node in cluster.Nodes)
+    {
+        node.SetStatus(NodeStatus.AVAILABLE);
+        node.VoteYes = true;
+    }
+
+    int[] failedNodes = experiment switch
+    {
+        1 => Array.Empty<int>(),
+        2 => new[] { 5 },
+        3 => new[] { 4, 5 },
+        4 => new[] { 3, 4, 5 },
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(experiment),
+            "Experiment must be from 1 to 4.")
+    };
+
+    ConsensusLogger.Log(
+        $"========== EXPERIMENT {experiment} ==========");
+
+    foreach (int nodeId in failedNodes)
+    {
+        var node = cluster.Nodes.First(n => n.Id == nodeId);
+        node.SetStatus(NodeStatus.FAILED);
+    }
+
+    var leader = cluster.ElectLeader();
+
+    var result = await cluster.ProposeAsync(
+        $"OrderStatus=Confirmed");
+
+    return new
+    {
+        Experiment = experiment,
+        FailedNodes = failedNodes,
+        AvailableNodes = result.AvailableNodes,
+        LeaderId = leader?.Id,
+        YesVotes = result.YesVotes,
+        NoVotes = result.NoVotes,
+        Majority = result.Majority,
+        ConsensusAchieved = result.ConsensusAchieved,
+        Message = result.ConsensusAchieved
+            ? "CONSENSUS ACHIEVED"
+            : "CONSENSUS NOT ACHIEVED"
     };
 }

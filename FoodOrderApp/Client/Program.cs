@@ -15,16 +15,27 @@ while (true)
     Console.WriteLine("3. Cancel order");
     Console.WriteLine("4. Assign delivery");
     Console.WriteLine("5. Synchronize time");
+    Console.WriteLine("========== TRANSACTION ==========");
     Console.WriteLine("6. Order without transaction");
     Console.WriteLine("7. Order with transaction");
+    Console.WriteLine("========== REPLICATION ==========");
     Console.WriteLine("8. Replication status");
     Console.WriteLine("9. Get available quantity");
     Console.WriteLine("10. Decrease quantity");
     Console.WriteLine("11. Simulate primary failure");
     Console.WriteLine("12. Recover primary");
     Console.WriteLine("13. Recover replica");
+    Console.WriteLine("========== PUB/SUB ==========");
     Console.WriteLine("14. Test subscriber failure");
     Console.WriteLine("15. Retry queued events");
+    Console.WriteLine("========== CONSENSUS ==========");
+    Console.WriteLine("16. Show nodes");
+    Console.WriteLine("17. Elect leader");
+    Console.WriteLine("18. Simulate node failure");
+    Console.WriteLine("19. Check heartbeat");
+    Console.WriteLine("20. Set node vote");
+    Console.WriteLine("21. Propose OrderStatus");
+    Console.WriteLine("22. Run consensus experiment");
     Console.WriteLine("0. Exit");
 
     Console.Write("Select operation: ");
@@ -135,6 +146,54 @@ while (true)
         catch (Exception ex)
         {
             Console.WriteLine($"Replication error: {ex.Message}");
+        }
+
+        continue;
+    }
+
+
+    if (choice is "16" or "17" or "18" or "19" or "20" or "21" or "22")
+    {
+        object consensusRequest = choice switch
+        {
+            "16" => new
+            {
+                operation = "ShowNodes"
+            },
+
+            "17" => new
+            {
+                operation = "ElectLeader"
+            },
+
+            "18" => CreateFailNodeRequest(),
+
+            "19" => CreateHeartbeatRequest(),
+
+            "20" => CreateSetVoteRequest(),
+
+            "21" => CreateProposeOrderStatusRequest(),
+
+            "22" => CreateConsensusExperimentRequest(),
+
+            _ => throw new InvalidOperationException(
+                "Unknown consensus operation.")
+        };
+
+        try
+        {
+            string response = await SendRequest(consensusRequest);
+            PrintResponse(response);
+        }
+        catch (SocketException)
+        {
+            Console.WriteLine(
+                "Error: server is unavailable.");
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"Consensus error: {ex.Message}");
         }
 
         continue;
@@ -482,4 +541,78 @@ static async Task<string> SendRequest(
         buffer,
         0,
         bytesRead);
+}
+
+
+static object CreateFailNodeRequest()
+{
+    Console.Write("Enter node ID to fail: ");
+    int nodeId = int.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "FailNode",
+        nodeId
+    };
+}
+
+
+static object CreateHeartbeatRequest()
+{
+    Console.Write("Enter node ID: ");
+    int nodeId = int.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "Heartbeat",
+        nodeId
+    };
+}
+
+
+static object CreateSetVoteRequest()
+{
+    Console.Write("Enter node ID: ");
+    int nodeId = int.Parse(Console.ReadLine()!);
+
+    Console.Write("Vote YES? (true/false): ");
+    bool voteYes = bool.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "SetVote",
+        nodeId,
+        voteYes
+    };
+}
+
+
+static object CreateProposeOrderStatusRequest()
+{
+    Console.Write("Enter OrderStatus: ");
+    string status = Console.ReadLine() ?? "";
+
+    return new
+    {
+        operation = "ProposeOrderStatus",
+        status
+    };
+}
+
+
+static object CreateConsensusExperimentRequest()
+{
+    Console.WriteLine("1. All nodes available");
+    Console.WriteLine("2. One node failed");
+    Console.WriteLine("3. Two nodes failed");
+    Console.WriteLine("4. Three nodes failed");
+
+    Console.Write("Select experiment: ");
+    int experiment = int.Parse(Console.ReadLine()!);
+
+    return new
+    {
+        operation = "RunConsensusExperiment",
+        experiment
+    };
 }
