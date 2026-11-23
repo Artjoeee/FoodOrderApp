@@ -1,0 +1,39 @@
+services:
+  database:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: foodorder-db
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "FoodOrder_Strong2026!"
+    ports:
+      - "14334:1433"
+    volumes:
+      - foodorder-data:/var/opt/mssql
+    networks:
+      - foodorder-network
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ./Server
+      dockerfile: Dockerfile
+    image: foodorder-server:latest
+    container_name: foodorder-server
+    environment:
+      PRIMARY_DB_CONNECTION: "Server=database,1433;Database=FoodOrderPrimaryDb;User Id=sa;Password=FoodOrder_Strong2026!;TrustServerCertificate=True;"
+      REPLICA_DB_CONNECTION: "Server=database,1433;Database=FoodOrderReplicaDb;User Id=sa;Password=FoodOrder_Strong2026!;TrustServerCertificate=True;"
+      ORDER_DB_CONNECTION: "Server=database,1433;Database=FoodOrderDb;User Id=sa;Password=FoodOrder_Strong2026!;TrustServerCertificate=True;"
+    ports:
+      - "5000:5000"
+    networks:
+      - foodorder-network
+    depends_on:
+      - database
+    restart: unless-stopped
+
+networks:
+  foodorder-network:
+    driver: bridge
+
+volumes:
+  foodorder-data:

@@ -11,19 +11,15 @@ using System.Text.Json;
 Console.OutputEncoding = Encoding.UTF8;
 Console.InputEncoding = Encoding.UTF8;
 
-const string PrimaryConnectionString =
-    "Server=127.0.0.1,14333;" +
-    "Database=FoodOrderPrimaryDb;" +
-    "User Id=sa;" +
-    "Password=YourStrong@Password123;" +
-    "TrustServerCertificate=True;";
+string PrimaryConnectionString =
+    Environment.GetEnvironmentVariable("PRIMARY_DB_CONNECTION")
+    ?? throw new InvalidOperationException(
+        "PRIMARY_DB_CONNECTION is not configured.");
 
-const string ReplicaConnectionString =
-    "Server=127.0.0.1,14333;" +
-    "Database=FoodOrderReplicaDb;" +
-    "User Id=sa;" +
-    "Password=YourStrong@Password123;" +
-    "TrustServerCertificate=True;";
+string ReplicaConnectionString =
+    Environment.GetEnvironmentVariable("REPLICA_DB_CONNECTION")
+    ?? throw new InvalidOperationException(
+        "REPLICA_DB_CONNECTION is not configured.");
 
 var replicationManager = new ReplicationManager(
     PrimaryConnectionString,

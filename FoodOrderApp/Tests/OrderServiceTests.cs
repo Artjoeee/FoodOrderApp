@@ -5,12 +5,10 @@ namespace Tests;
 
 public class OrderServiceTests
 {
-    private const string ConnectionString =
-        "Server=127.0.0.1,14333;" +
-        "Database=FoodOrderDb;" +
-        "User Id=sa;" +
-        "Password=YourStrong@Password123;" +
-        "TrustServerCertificate=True;";
+    private static readonly string ConnectionString =
+    Environment.GetEnvironmentVariable("ORDER_DB_CONNECTION")
+    ?? throw new InvalidOperationException(
+        "ORDER_DB_CONNECTION is not configured.");
 
     private static async Task ResetDatabase()
     {
