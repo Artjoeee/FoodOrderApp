@@ -89,6 +89,7 @@ var jsonOptions = new JsonSerializerOptions
 
 listener.Start();
 
+Console.WriteLine("Jenkins build test #1");
 Console.WriteLine("Server started.");
 Console.WriteLine("Waiting for connections...");
 
