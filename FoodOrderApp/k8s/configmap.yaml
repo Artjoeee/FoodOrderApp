@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: foodorder-config
+data:
+  APP_MODE: "kubernetes"
+  PRIMARY_DB_CONNECTION: "Server=host.docker.internal,14334;Database=FoodOrderPrimaryDb;User Id=sa;Password=FoodOrder_Strong2026!;TrustServerCertificate=True;"
+  REPLICA_DB_CONNECTION: "Server=host.docker.internal,14334;Database=FoodOrderReplicaDb;User Id=sa;Password=FoodOrder_Strong2026!;TrustServerCertificate=True;"
+  ORDER_DB_CONNECTION: "Server=host.docker.internal,14334;Database=FoodOrderDb;User Id=sa;Password=FoodOrder_Strong2026!;TrustServerCertificate=True;"

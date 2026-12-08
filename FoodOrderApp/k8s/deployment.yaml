@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: foodorder-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: foodorder-server
+  template:
+    metadata:
+      labels:
+        app: foodorder-server
+    spec:
+      containers:
+        - name: server
+          image: foodorder-server:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          env:
+            - name: APP_MODE
+              valueFrom:
+                configMapKeyRef:
+                  name: foodorder-config
+                  key: APP_MODE
+            - name: PRIMARY_DB_CONNECTION
+              valueFrom:
+                configMapKeyRef:
+                  name: foodorder-config
+                  key: PRIMARY_DB_CONNECTION
+            - name: REPLICA_DB_CONNECTION
+              valueFrom:
+                configMapKeyRef:
+                  name: foodorder-config
+                  key: REPLICA_DB_CONNECTION
+            - name: ORDER_DB_CONNECTION
+              valueFrom:
+                configMapKeyRef:
+                  name: foodorder-config
+                  key: ORDER_DB_CONNECTION

@@ -11,6 +11,11 @@ using System.Text.Json;
 Console.OutputEncoding = Encoding.UTF8;
 Console.InputEncoding = Encoding.UTF8;
 
+string appMode =
+    Environment.GetEnvironmentVariable("APP_MODE")
+    ?? "default";
+Console.WriteLine($"Application mode: {appMode}");
+
 string PrimaryConnectionString =
     Environment.GetEnvironmentVariable("PRIMARY_DB_CONNECTION")
     ?? throw new InvalidOperationException(
